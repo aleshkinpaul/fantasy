@@ -40,6 +40,37 @@ jobs:
           test -f dist/fr-fantasy/index.html
           printf '%s\n' "$GITHUB_SHA" > dist/fr-fantasy/deploy-version.txt
 
+      - name: Select tournament data for unconditional upload
+        id: tournament-data
+        run: |
+          set -euo pipefail
+
+          built_data="dist/fr-fantasy/assets/data"
+          deployed_sha="$(curl --fail --silent --show-error --location \
+            --max-time 15 --header 'Cache-Control: no-cache' \
+            "https://fr-fantasy.ru/deploy-version.txt?run=$GITHUB_RUN_ID&attempt=$GITHUB_RUN_ATTEMPT" || true)"
+
+          if [[ ! "$deployed_sha" =~ ^[0-9a-f]{40}$ ]] ||
+            { ! git cat-file -e "$deployed_sha^{commit}" 2>/dev/null &&
+              ! git fetch --no-tags --depth=1 origin "$deployed_sha"; }; then
+            echo "Production revision unavailable. Refreshing all tournament data."
+            printf 'path=%s\n' "$built_data" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          upload_data="$RUNNER_TEMP/changed-tournament-data"
+          changed_files="$RUNNER_TEMP/changed-tournament-data.paths"
+          mkdir -p "$upload_data"
+          git diff --name-only --no-renames --diff-filter=AMT -z \
+            "$deployed_sha" "$GITHUB_SHA" -- src/assets/data/ > "$changed_files"
+
+          while IFS= read -r -d '' source; do
+            relative_path="${source#src/assets/data/}"
+            install -D -- "$built_data/$relative_path" "$upload_data/$relative_path"
+          done < "$changed_files"
+
+          printf 'path=%s\n' "$upload_data" >> "$GITHUB_OUTPUT"
+
       - name: Install FTPS client
         run: sudo apt-get update && sudo apt-get install --yes lftp
 
@@ -50,6 +81,7 @@ jobs:
           BEGET_FTP_USER: ${{ secrets.BEGET_FTP_USER }}
           BEGET_FTP_PASSWORD: ${{ secrets.BEGET_FTP_PASSWORD }}
           BEGET_FTP_PATH: ${{ vars.BEGET_FTP_PATH }}
+          TOURNAMENT_DATA_UPLOAD: ${{ steps.tournament-data.outputs.path }}
         run: |
           set -euo pipefail
 
@@ -89,10 +121,9 @@ jobs:
             --exclude-glob=index.html \
             "dist/fr-fantasy/" "$remote_path"
 
-          # Tournament JSON uses stable filenames, so refresh it even when an
-          # edit happens to leave the file size unchanged.
+          # Upload changed tournament data even when a file kept its old size.
           mirror --reverse --verbose --parallel=4 --transfer-all \
-            "dist/fr-fantasy/assets/data/" "${remote_path%/}/assets/data/"
+            "$TOURNAMENT_DATA_UPLOAD/" "${remote_path%/}/assets/data/"
 
           put -O "$remote_path" "dist/fr-fantasy/index.html"
           # The SHA file is always 41 bytes, so the size-only mirror above can
