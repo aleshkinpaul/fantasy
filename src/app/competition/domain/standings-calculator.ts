@@ -6,6 +6,7 @@ import type {
 interface StandingsProfile {
   id: string;
   score: number;
+  team?: { rating?: number };
   leagues?: Record<string, string>;
   place_in_league?: Record<string, number>;
   results: {
@@ -33,6 +34,11 @@ export function compareStandings(left: StandingsProfile, right: StandingsProfile
 
   if (left.results.fo[stage] > right.results.fo[stage]) return -1;
   if (left.results.fo[stage] < right.results.fo[stage]) return 1;
+
+  const leftRating = left.team?.rating ?? -Infinity;
+  const rightRating = right.team?.rating ?? -Infinity;
+  if (leftRating > rightRating) return -1;
+  if (leftRating < rightRating) return 1;
 
   return 0;
 }
