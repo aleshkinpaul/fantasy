@@ -1,5 +1,5 @@
 import { Injectable } from '@angular/core';
-import { map, Observable } from 'rxjs';
+import { defer, map, Observable, of, switchMap } from 'rxjs';
 import { LeagueH2HDataService } from '../../components/league-h2h-page/league-h2h-data.service';
 import {
   IProfileDetails,
@@ -26,12 +26,14 @@ import {
 } from '../domain/standings-calculator';
 import {
   CompetitionPrizeConfig,
+  CompetitionScoresData,
   CompetitionSnapshotView,
   CompetitionType,
   FantasyFullInfoResponse,
   LoadedCompetitionData,
   LocalProfile,
   SeasonCompetitionConfig,
+  SeasonCompetitionFile,
   SportPlayer,
   SpainPrizeRules,
 } from '../models/competition.models';
@@ -52,6 +54,8 @@ export interface CompetitionViewModel {
   sportPlayersByTour: Record<number, SportPlayer[]>;
 }
 
+type StandingsView = Omit<CompetitionViewModel, 'prizes' | 'sportPlayersByTour'>;
+
 @Injectable({ providedIn: 'root' })
 export class CompetitionFacade {
   constructor(
@@ -60,10 +64,29 @@ export class CompetitionFacade {
   ) {}
 
   load(type: CompetitionType, yearStart: number): Observable<CompetitionViewModel> {
-    return this.loader.load(type, yearStart).pipe(
-      map(result => result.kind === 'snapshot'
-        ? this.hydrateSnapshot(result.snapshot)
-        : this.buildViewModel(result.data))
+    return this.loadSeason(type, yearStart).pipe(
+      switchMap(file => this.loadStandings(file)),
+      switchMap(standings => standings.details$),
+    );
+  }
+
+  loadSeason(type: CompetitionType, yearStart: number): Observable<SeasonCompetitionFile> {
+    return this.loader.loadSeason(type, yearStart);
+  }
+
+  loadStandings(file: SeasonCompetitionFile): Observable<StandingsView & { details$: Observable<CompetitionViewModel> }> {
+    return this.loader.loadScores(file).pipe(
+      map(result => {
+        if (result.kind === 'snapshot') {
+          const view = this.hydrateSnapshot(result.snapshot);
+          return { ...view, details$: of(view) };
+        }
+        const standings = this.buildStandings(result.data);
+        const details$ = defer(() => this.loader.loadPlayerStats(result.data)).pipe(
+          map(data => this.buildDetails(data, standings)),
+        );
+        return { ...standings, details$ };
+      }),
     );
   }
 
@@ -112,7 +135,7 @@ export class CompetitionFacade {
     };
   }
 
-  private buildViewModel(data: LoadedCompetitionData): CompetitionViewModel {
+  private buildStandings(data: CompetitionScoresData): StandingsView {
     const { config, squads } = data;
     const rules = getCompetitionRules(config.rulesId || `season-${config.yearStart}`);
     const profiles = data.profiles as RuntimeProfile[];
@@ -146,6 +169,12 @@ export class CompetitionFacade {
       config.cancelledTours,
     );
     this.assignScorePlaces(profilesDetails);
+    return { config, squads, profilesDetails, leaguesRatings, squadsDetails, playersRating, lastTour };
+  }
+
+  private buildDetails(data: LoadedCompetitionData, standings: StandingsView): CompetitionViewModel {
+    const { config, squads, profilesDetails, lastTour } = standings;
+    const rules = getCompetitionRules(config.rulesId || `season-${config.yearStart}`);
     applySquadEligibility(profilesDetails, data.latestPlayerStats, lastTour, rules.playerStats);
 
     const sportPlayers = applyTourPlayerStats(
@@ -161,24 +190,18 @@ export class CompetitionFacade {
     let prizes = this.calculatePrizes(
       config.type,
       config.prizes,
-      profiles,
+      data.profiles,
       profilesDetails,
       rules.spainPrizes,
       sportPlayers,
     );
     if (config.type === 'world-cup') {
-      prizes = calculateWorldCupPrizes({ prizes: config.prizes, profiles, profilesDetails });
+      prizes = calculateWorldCupPrizes({ prizes: config.prizes, profiles: data.profiles, profilesDetails });
     }
 
     return {
-      config,
-      squads,
-      profilesDetails,
-      leaguesRatings,
-      squadsDetails,
-      playersRating,
+      ...standings,
       prizes,
-      lastTour,
       sportPlayersByTour: Object.fromEntries(
         data.playerStatsByTour.map((response, index) => [
           index + 1,

@@ -2,7 +2,7 @@ import { Component, DestroyRef, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DataService } from '../../service/data.service';
-import { BehaviorSubject, forkJoin, Observable, Subscription } from 'rxjs';
+import { BehaviorSubject, forkJoin, Observable, Subscription, switchMap, tap } from 'rxjs';
 import {
   IActiveCompetitionTabs,
   IRuntimePrize,
@@ -10,10 +10,9 @@ import {
   IProfileDetails,
 } from '../../models/domain';
 import { ActivatedRoute, Params, Router } from '@angular/router';
-import { LoaderService } from 'src/app/service/loader.service';
 import { logger } from '../../utils/logger';
 import { StandingsComponent } from '../standings/standings.component';
-import { ScheduleComponent } from '../schedule/schedule.component';
+import { ScheduleComponent, ScheduleProfile } from '../schedule/schedule.component';
 import { MatchesComponent } from '../matches/matches.component';
 import { HeaderComponent } from '../header/header.component';
 import { DefaultLoaderComponent } from '../loader/default-loader.component';
@@ -23,13 +22,14 @@ import {
   CompetitionType,
   FantasyFullInfoResponse,
   SeasonCompetitionConfig,
+  SeasonCompetitionFile,
   SportPlayer,
 } from '../../competition/models/competition.models';
 import {
   compareByFantasyScore,
   compareStandings,
 } from '../../competition/domain/standings-calculator';
-import { CompetitionFacade } from '../../competition/data/competition.facade';
+import { CompetitionFacade, CompetitionViewModel } from '../../competition/data/competition.facade';
 import { ConferenceParticipantsComponent } from '../conference-participants/conference-participants.component';
 import { MatchCenterComponent } from '../match-center/match-center.component';
 import { MatchForecastService, getTournamentCatalogId } from '../../match-center/match-forecast.service';
@@ -103,19 +103,28 @@ export class LeagueH2HPageComponent implements OnInit {
 
   public playersRatingArr: number[] = [];
 
-  public isLoading$: Observable<boolean>;
+  scheduleProfiles: ScheduleProfile[] = [];
+  private calendarProfiles = new Map<string, ScheduleProfile>();
+  details$?: Observable<CompetitionViewModel>;
+  viewModel?: CompetitionViewModel;
+  private detailsSubscription?: Subscription;
+  matchRequested = false;
+
+  get scheduleOpen(): boolean {
+    const { tabId, confTabId } = this.activeTabs;
+    return (tabId === 1 || tabId === 2) && confTabId === 2;
+  }
+
   constructor(
     public service: DataService, 
     private route: ActivatedRoute,
     private router: Router,
-    public loader: LoaderService,
     private competitionFacade: CompetitionFacade,
     private matchForecastService: MatchForecastService,
     private realClubCatalogService: RealClubCatalogService,
     private matchHistoryDataService: MatchHistoryDataService,
     private destroyRef: DestroyRef,
   ) {
-    this.isLoading$ = this.loader.isLoading$;
     this.destroyRef.onDestroy(() => {
       this.forecastSubscription?.unsubscribe();
       this.insightsForecastSubscription?.unsubscribe();
@@ -145,33 +154,64 @@ export class LeagueH2HPageComponent implements OnInit {
     const competitionType = this.route.snapshot.url[0].path as CompetitionType;
     this.requestedYear = yearParam;
     this.competitionSubscription?.unsubscribe();
-    this.matchHistorySubscription?.unsubscribe();
+    this.detailsSubscription?.unsubscribe();
     this.insightsForecastSubscription?.unsubscribe();
     this.clearMatchCenter();
+    this.matchHistoryIndex = null;
+    this.details$ = undefined;
+    this.viewModel = undefined;
+    this.lastTour = 0;
+    if (this.consts?.yearStart !== yearParam) this.consts = undefined;
     this.loadError = false;
 
-    this.competitionSubscription = this.competitionFacade.load(competitionType, yearParam)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: viewModel => {
-          this.consts = viewModel.config;
-          this.competitionType = viewModel.config.type;
-          this.squads = viewModel.squads;
-          this.lastTour = viewModel.lastTour;
-          this.playersRatingArr = viewModel.playersRating;
-          this.profilesDetails = viewModel.profilesDetails;
-          this.leaguesRatings = viewModel.leaguesRatings;
-          this.prizesToShow = viewModel.prizes;
-          this.squadsDetails.next(viewModel.squadsDetails);
-          this.sportPlayersByTour = viewModel.sportPlayersByTour;
-          this.loadMatchHistory(viewModel);
-          this.applyRoute(true);
-        },
-        error: err => {
-          this.loadError = true;
-          logger.error('Ошибка при получении данных:', err);
-        },
-      });
+    this.competitionSubscription = this.competitionFacade.loadSeason(competitionType, yearParam).pipe(
+      tap(file => this.showCalendar(file)),
+      switchMap(file => this.competitionFacade.loadStandings(file)),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe({
+      next: standings => {
+        this.consts = standings.config;
+        this.squads = standings.squads;
+        this.lastTour = standings.lastTour;
+        this.playersRatingArr = standings.playersRating;
+        this.profilesDetails = standings.profilesDetails;
+        this.leaguesRatings = standings.leaguesRatings;
+        this.squadsDetails.next(standings.squadsDetails);
+        this.details$ = standings.details$;
+        this.applyRoute(true);
+      },
+      error: error => this.onLoadError(error),
+    });
+  }
+
+  private showCalendar({ config, profiles }: SeasonCompetitionFile): void {
+    this.consts = config;
+    this.competitionType = config.type;
+    const teamNames = new Map(config.cup?.draw?.ranking.map(team => [team.profileId, team.teamName]));
+    this.calendarProfiles = new Map(profiles.map(profile => [profile.id, {
+      id: profile.id, name: profile.name, logo: profile.logo,
+      team: { title: profile.teamName || teamNames.get(profile.id) || '' },
+    }]));
+    this.applyRoute(true);
+  }
+
+  private loadDetails(): void {
+    if (!this.details$ || this.viewModel || this.loadError
+      || (this.detailsSubscription && !this.detailsSubscription.closed)) return;
+    this.detailsSubscription = this.details$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: view => {
+        this.viewModel = view;
+        this.prizesToShow = view.prizes;
+        this.sportPlayersByTour = view.sportPlayersByTour;
+        this.applyRoute(true);
+      },
+      error: error => this.onLoadError(error),
+    });
+  }
+
+  private onLoadError(error: unknown): void {
+    this.loadError = true;
+    logger.error('Ошибка при получении данных:', error);
   }
 
   getMatchesForLeague(): void {
@@ -244,6 +284,7 @@ export class LeagueH2HPageComponent implements OnInit {
     const previous = this.activeTabs;
     const tabs = resolveCompetitionTabs(query, this.consts, this.lastTour);
     this.activeTabs = tabs;
+    this.matchRequested = !!(query.get('matchHome') && query.get('matchAway') && query.get('matchTour'));
     this.cupView = query.get('cupView') === 'rounds' ? 'rounds' : 'bracket';
 
     const leagueChanged = force || tabs.tabId !== previous.tabId || tabs.confId !== previous.confId;
@@ -252,10 +293,20 @@ export class LeagueH2HPageComponent implements OnInit {
       this.chosenStage = tabs.tabId === 1 ? 'apertura' : tabs.tabId === 2 ? 'clausura'
         : tabs.tabId === 100 ? 'common' : '';
       this.chosenLeague = this.consts.stages[tabs.tabId - 1]?.leagues[tabs.confId]?.name ?? '';
-      this.updateProfilesByStage();
+      if (this.details$) {
+        this.updateProfilesByStage();
+        this.scheduleProfiles = this.unitedProfiles;
+      } else {
+        const league = this.consts.stages[tabs.tabId - 1]?.leagues[tabs.confId];
+        this.scheduleProfiles = (league?.profiles ?? []).map(id => this.calendarProfiles.get(id)).filter(Boolean);
+      }
       this.getMatchesForLeague();
     }
 
+    if (!this.viewModel) {
+      if (!this.scheduleOpen || this.matchRequested) this.loadDetails();
+      return;
+    }
     if (tabs.confTabId === 3 && tabs.tourView === 'insights') {
       if (leagueChanged || tabs.confTabId !== previous.confTabId || tabs.tourView !== previous.tourView
         || tabs.tourId !== previous.tourId || tabs.insightsScope !== previous.insightsScope
@@ -363,7 +414,6 @@ export class LeagueH2HPageComponent implements OnInit {
   }
 
   openMatchCenter(selection: MatchCenterSelection): void {
-    this.showMatchCenter(selection);
     void this.router.navigate([], {
       relativeTo: this.route,
       queryParams: matchCenterQuery(selection),
@@ -375,6 +425,7 @@ export class LeagueH2HPageComponent implements OnInit {
     if (this.matchSelectionKey(this.selectedMatch) === this.matchSelectionKey(selection)) return;
 
     this.selectedMatch = selection;
+    if (!this.matchHistoryIndex && !this.matchHistoryLoading) this.loadMatchHistory(this.viewModel);
     this.selectedSportPlayers = this.sportPlayersByTour[selection.tour]
       || this.sportPlayersByTour[this.lastTour]
       || [];
@@ -427,6 +478,8 @@ export class LeagueH2HPageComponent implements OnInit {
   }
 
   private clearMatchCenter(): void {
+    this.matchHistorySubscription?.unsubscribe();
+    this.matchHistoryLoading = false;
     this.forecastSubscription?.unsubscribe();
     this.selectedMatch = null;
     this.matchForecast = null;
@@ -437,10 +490,8 @@ export class LeagueH2HPageComponent implements OnInit {
     if (!this.consts) return;
 
     const query = this.route.snapshot.queryParamMap;
-    const cupMatches = this.consts.cup
-      ? this.getCupMatchesByTour(this.consts.cup)
-      : {};
-    const matches = this.activeTabs.tabId === 5 ? cupMatches : this.consts.matches;
+    const matches = this.activeTabs.tabId === 5 && this.consts.cup
+      ? this.getCupMatchesByTour(this.consts.cup) : this.consts.matches;
     const selection = resolveMatchCenterQuery(matches, {
       matchTour: query.get('matchTour'),
       matchHome: query.get('matchHome'),

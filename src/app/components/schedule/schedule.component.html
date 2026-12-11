@@ -1,4 +1,4 @@
-<table class="table schedule" *ngIf="!(isLoading$ | async)">
+<table class="table schedule">
   <thead class="table-header">
     <tr>
       <th class="align-left">Команда</th>
@@ -6,46 +6,45 @@
     </tr>
   </thead>
   <tbody class="table-body">
-    <tr *ngFor="let profile of profilesArr; index as i" class="table-row" [appPersonalized]="profile.id">
+    <tr *ngFor="let row of rows; trackBy: trackRow" class="table-row" [appPersonalized]="row.profile.id">
       <td class="item-name-container">
-        <a [routerLink]="['/participants', profile.id]" class="team-link" [attr.aria-label]="'Открыть профиль ' + profile.name">
+        <a [routerLink]="['/participants', row.profile.id]" class="team-link" [attr.aria-label]="'Открыть профиль ' + row.profile.name">
           <div class="item-team-container">
             <div class="logo-container">
-              <img [src]="!!profile.logo ? profile.logo : 'assets/logos/default.png'" alt="" class="logo-img">
+              <img [src]="!!row.profile.logo ? row.profile.logo : 'assets/logos/default.png'" alt="" class="logo-img">
             </div>
             <div class="team-container">
-              <span class="team-name">
-                {{ profile.team.title }}
+              <span class="team-name" *ngIf="row.profile.team.title">
+                {{ row.profile.team.title }}
               </span>
-              <span class="person-name">{{ profile.name }}</span>
+              <span class="person-name">{{ row.profile.name }}</span>
             </div>
           </div>
         </a>
       </td>
-      <td class="sub-info" *ngFor="let tourMatches of currentLeagueMatches; index as tourInd">
-        <div class="item-team-container">
+      <td class="sub-info" *ngFor="let cell of row.cells; index as tourInd; trackBy: trackTour">
+        <div class="item-team-container" *ngIf="cell; else bye">
           <div
             class="logo-container"
             [ngClass]="{
-              'green-bg':  getMatchResult(tourMatches, profile.id) === 1 && tourInd + firstTour - 1 < lastTour,
-              'red-bg':    getMatchResult(tourMatches, profile.id) === 2 && tourInd + firstTour - 1 < lastTour,
-              'grey-bg':   getMatchResult(tourMatches, profile.id) === 0 && tourInd + firstTour - 1 < lastTour
+              'green-bg':  cell.result === 1 && tourInd + firstTour <= lastTour,
+              'red-bg':    cell.result === 2 && tourInd + firstTour <= lastTour,
+              'grey-bg':   cell.result === 0 && tourInd + firstTour <= lastTour
             }">
             <button
               type="button"
               class="opponent-button"
-              (click)="openMatch(tourMatches, profile.id, tourInd)"
-              [attr.aria-label]="'Открыть матч с ' + getOpponentTeamTitle(tourMatches, profile.id)">
+              (click)="matchOpen.emit({ match: cell.match, tour: firstTour + tourInd })"
+              [attr.aria-label]="'Открыть матч с ' + (cell.opponent.team.title || cell.opponent.name)">
               <img
                 class="logo-img opponent"
-                [src]="!!getOpponentTeamLogo(tourMatches, profile.id) ?
-                  getOpponentTeamLogo(tourMatches, profile.id) : 'assets/logos/default.png'"
-                [alt]="!!getOpponentTeamTitle(tourMatches, profile.id) ?
-                  getOpponentTeamTitle(tourMatches, profile.id) : ''"
+                [src]="cell.opponent.logo || 'assets/logos/default.png'"
+                [alt]="cell.opponent.team.title || cell.opponent.name"
               >
             </button>
           </div>
         </div>
+        <ng-template #bye>—</ng-template>
       </td>
     </tr>
   </tbody>

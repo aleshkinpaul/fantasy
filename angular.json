@@ -97,6 +97,9 @@
             ],
             "tsConfig": "tsconfig.spec.json",
             "inlineStyleLanguage": "scss",
+            "stylePreprocessorOptions": {
+              "includePaths": ["src/app/styles"]
+            },
             "assets": [
               "src/favicon.ico",
               "src/assets"

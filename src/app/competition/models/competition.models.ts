@@ -369,15 +369,18 @@ export interface SeasonCompetitionFile {
   profiles: LocalProfile[];
 }
 
-export interface LoadedCompetitionData {
+export interface CompetitionScoresData {
   profiles: LocalProfile[];
   config: SeasonCompetitionConfig;
   squads: FantasyFullInfoResponse;
   squads2?: FantasyFullInfoResponse;
+}
+
+export interface LoadedCompetitionData extends CompetitionScoresData {
   latestPlayerStats: FantasyTourStatsResponse[];
   playerStatsByTour: FantasyTourStatsResponse[];
 }
 
-export type CompetitionLoadResult =
-  | { kind: 'live'; data: LoadedCompetitionData }
+export type CompetitionLoadResult<T = LoadedCompetitionData> =
+  | { kind: 'live'; data: T }
   | { kind: 'snapshot'; snapshot: CompetitionSnapshotView };

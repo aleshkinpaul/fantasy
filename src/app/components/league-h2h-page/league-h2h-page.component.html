@@ -1,4 +1,10 @@
-<div class="main-container" *ngIf="!(isLoading$ | async) && !loadError && consts">
+<section class="load-error" *ngIf="loadError && (!scheduleOpen || !details$ || matchRequested)">
+  <h2>{{ consts && scheduleOpen ? 'Не удалось загрузить статистику' : 'Не удалось загрузить данные турнира' }}</h2>
+  <p>Проверьте соединение и доступность сервиса статистики, затем попробуйте ещё раз.</p>
+  <button type="button" (click)="loadCompetition()">Повторить</button>
+  <button *ngIf="matchRequested" type="button" (click)="closeMatchCenter()">Закрыть карточку</button>
+</section>
+<div class="main-container" *ngIf="consts">
 
   <!-- Вкладки -->
   <ul class="nav-list">
@@ -52,6 +58,23 @@
     </div>
   </div>
 
+  <p role="status" *ngIf="!loadError && !viewModel && (matchRequested || !scheduleOpen || !details$)">
+    {{ matchRequested ? 'Загружаем карточку матча…' : scheduleOpen ? 'Загружаем результаты…' : 'Загружаем статистику…' }}
+    <button *ngIf="matchRequested" type="button" (click)="closeMatchCenter()">Отмена</button>
+  </p>
+
+  <!-- Расписание конференции -->
+  <div class="table-container" *ngIf="scheduleOpen">
+    <app-schedule
+      [profilesArr]="scheduleProfiles"
+      [currentLeagueMatches]="currentLeagueMatches"
+      [firstTour]="this.consts.stages[activeTabs.tabId - 1].firstTour"
+      [lastTour]="lastTour"
+      (matchOpen)="openMatchCenter($event)"
+    ></app-schedule>
+  </div>
+
+  <ng-container *ngIf="viewModel">
   <div *ngIf="activeTabs.tabId === 3">
     <app-prizes-list [prizes]="prizesToShow"></app-prizes-list>
   </div>
@@ -85,17 +108,6 @@
     ></app-standings>
   </div>
 
-  <!-- Расписание конференции -->
-  <div class="table-container" *ngIf="[1,2].includes(activeTabs.tabId) && activeTabs.confTabId === 2">
-    <app-schedule
-      [profilesArr]="unitedProfiles"
-      [currentLeagueMatches]="currentLeagueMatches"
-      [firstTour]="this.consts.stages[activeTabs.tabId - 1].firstTour"
-      [lastTour]="lastTour"
-      (matchOpen)="openMatchCenter($event)"
-    ></app-schedule>
-  </div>
-  
   <!-- Матчи конференции по турам -->
   <div class="matches-container" *ngIf="[1,2].includes(activeTabs.tabId) && activeTabs.confTabId === 3">
     <ul class="tours-list">
@@ -218,6 +230,7 @@
       </div>
     </ng-container>
   </ng-container>
+  </ng-container>
 </div>
 <app-match-center
   *ngIf="selectedMatch as selection"
@@ -237,10 +250,5 @@
   [forecastLoading]="forecastLoading"
   (closed)="closeMatchCenter()">
 </app-match-center>
-<section class="load-error" *ngIf="!(isLoading$ | async) && loadError">
-  <h2>Не удалось загрузить данные турнира</h2>
-  <p>Проверьте соединение и доступность сервиса статистики, затем попробуйте ещё раз.</p>
-  <button type="button" (click)="loadCompetition()">Повторить</button>
-</section>
-<app-default-loader *ngIf="(isLoading$ | async)" class="loading-spinner-container"></app-default-loader>
+<app-default-loader *ngIf="!consts && !loadError" class="loading-spinner-container"></app-default-loader>
 
