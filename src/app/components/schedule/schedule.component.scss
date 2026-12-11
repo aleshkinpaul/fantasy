@@ -120,6 +120,8 @@
       }
 
       .opponent {
+        // WebKit can clip filtered logos to the scroll container's initial viewport.
+        filter: none;
         cursor: pointer;
       }
     }
