@@ -20,6 +20,7 @@ import {
   SportPlayer,
 } from '../../competition/models/competition.models';
 import { IProfileDetails, IRosterPlayerMatchStat } from '../../models/domain';
+import type { ScheduleProfile } from '../schedule/schedule.component';
 import { buildMatchCenterTeam } from '../../match-center/match-center.builder';
 import {
   MatchCenterFormResult,
@@ -56,18 +57,27 @@ export class MatchCenterComponent implements OnChanges, AfterViewInit, OnDestroy
   @Input() lastTour = 1;
   @Input() realClubIndex: RealClubIndex = new Map();
   @Input() profiles: IProfileDetails[] = [];
+  @Input() calendarProfiles?: ReadonlyMap<string, ScheduleProfile>;
+  @Input() scoresReady = true;
+  @Input() scoresError = false;
+  @Input() rosterLoading = false;
+  @Input() rosterError = false;
   @Input() sportPlayers: SportPlayer[] = [];
   @Input() matchesByTour: Record<string | number, CompetitionMatch[]> = {};
   @Input() stages: CompetitionStage[] = [];
   @Input() historyIndex: MatchHistoryIndex | null = null;
   @Input() historyLoading = false;
+  @Input() historyError = false;
   @Input() forecast: MatchForecastView | null = null;
   @Input() forecastLoading = false;
 
+  @Output() historyRequested = new EventEmitter<void>();
+  @Output() dataRetry = new EventEmitter<void>();
   @Output() closed = new EventEmitter<void>();
 
   @ViewChild('closeButton') closeButton?: ElementRef<HTMLButtonElement>;
 
+  heroTeams: ScheduleProfile[] = [];
   teams: MatchCenterTeam[] = [];
   history: MatchCenterHistory | null = null;
   expandedPlayerKey: string | null = null;
@@ -85,6 +95,9 @@ export class MatchCenterComponent implements OnChanges, AfterViewInit, OnDestroy
     if (!this.match) return;
     const home = this.profiles.find(profile => profile.id === this.match.home);
     const away = this.profiles.find(profile => profile.id === this.match.away);
+    const homeTeam = home ?? this.calendarProfiles?.get(this.match.home);
+    const awayTeam = away ?? this.calendarProfiles?.get(this.match.away);
+    this.heroTeams = homeTeam && awayTeam ? [homeTeam, awayTeam] : [];
     if (!home || !away) {
       this.teams = [];
       this.history = null;

@@ -91,6 +91,11 @@ export class LeagueH2HPageComponent implements OnInit {
   public tourInsights: TourInsights | null = null;
   public matchHistoryIndex: MatchHistoryIndex | null = null;
   public matchHistoryLoading = false;
+  public matchHistoryError = false;
+  public rosterLoading = false;
+  public rosterError = false;
+  private rosterSubscription?: Subscription;
+  private loadTourPlayers?: (tour: number) => Observable<SportPlayer[]>;
   public realClubIndex: RealClubIndex = new Map();
   public cupView: 'bracket' | 'rounds' = 'bracket';
   private forecastSubscription?: Subscription;
@@ -104,7 +109,7 @@ export class LeagueH2HPageComponent implements OnInit {
   public playersRatingArr: number[] = [];
 
   scheduleProfiles: ScheduleProfile[] = [];
-  private calendarProfiles = new Map<string, ScheduleProfile>();
+  calendarProfiles = new Map<string, ScheduleProfile>();
   details$?: Observable<CompetitionViewModel>;
   viewModel?: CompetitionViewModel;
   private detailsSubscription?: Subscription;
@@ -129,6 +134,7 @@ export class LeagueH2HPageComponent implements OnInit {
       this.forecastSubscription?.unsubscribe();
       this.insightsForecastSubscription?.unsubscribe();
       this.matchHistorySubscription?.unsubscribe();
+      this.rosterSubscription?.unsubscribe();
     });
   }
 
@@ -159,6 +165,9 @@ export class LeagueH2HPageComponent implements OnInit {
     this.clearMatchCenter();
     this.matchHistoryIndex = null;
     this.details$ = undefined;
+    this.loadTourPlayers = undefined;
+    this.sportPlayersByTour = {};
+    this.profilesDetails = [];
     this.viewModel = undefined;
     this.lastTour = 0;
     if (this.consts?.yearStart !== yearParam) this.consts = undefined;
@@ -178,6 +187,7 @@ export class LeagueH2HPageComponent implements OnInit {
         this.leaguesRatings = standings.leaguesRatings;
         this.squadsDetails.next(standings.squadsDetails);
         this.details$ = standings.details$;
+        this.loadTourPlayers = standings.loadTourPlayers;
         this.applyRoute(true);
       },
       error: error => this.onLoadError(error),
@@ -303,8 +313,9 @@ export class LeagueH2HPageComponent implements OnInit {
       this.getMatchesForLeague();
     }
 
+    this.syncMatchCenterFromRoute();
     if (!this.viewModel) {
-      if (!this.scheduleOpen || this.matchRequested) this.loadDetails();
+      if (!this.scheduleOpen) this.loadDetails();
       return;
     }
     if (tabs.confTabId === 3 && tabs.tourView === 'insights') {
@@ -315,7 +326,6 @@ export class LeagueH2HPageComponent implements OnInit {
       this.insightsForecastSubscription?.unsubscribe();
       this.tourInsights = null;
     }
-    this.syncMatchCenterFromRoute();
   }
 
   private refreshTourInsights(): void {
@@ -422,16 +432,16 @@ export class LeagueH2HPageComponent implements OnInit {
   }
 
   private showMatchCenter(selection: MatchCenterSelection): void {
-    if (this.matchSelectionKey(this.selectedMatch) === this.matchSelectionKey(selection)) return;
-
+    if (this.matchSelectionKey(this.selectedMatch) !== this.matchSelectionKey(selection)) {
+      this.clearMatchCenter();
+    }
     this.selectedMatch = selection;
-    if (!this.matchHistoryIndex && !this.matchHistoryLoading) this.loadMatchHistory(this.viewModel);
-    this.selectedSportPlayers = this.sportPlayersByTour[selection.tour]
-      || this.sportPlayersByTour[this.lastTour]
-      || [];
+    if (!this.details$) return;
+
+    this.updateMatchRoster(selection);
+    if (this.forecastSubscription || (this.activeTabs.tabId === 5 && !this.viewModel)) return;
     this.matchForecast = null;
     this.forecastLoading = true;
-    this.forecastSubscription?.unsubscribe();
     const tourInfo = this.squads.data.tours[selection.tour];
     const matchStatus = resolveMatchCenterStatus({
       tour: selection.tour,
@@ -467,6 +477,48 @@ export class LeagueH2HPageComponent implements OnInit {
     });
   }
 
+  private updateMatchRoster(selection: MatchCenterSelection): void {
+    const { tour, match } = selection;
+    const statsTour = Math.min(tour, this.lastTour);
+    const cached = this.sportPlayersByTour[statsTour];
+    if (cached || this.viewModel) {
+      this.rosterSubscription?.unsubscribe();
+      this.selectedSportPlayers = cached ?? this.sportPlayersByTour[this.lastTour] ?? [];
+      this.rosterLoading = false;
+      this.rosterError = false;
+      return;
+    }
+    const players = this.squads.data.players;
+    if (![match.home, match.away].some(id => players[id]?.team.rosters_by_tour[tour])) return;
+    if (this.rosterError || (this.rosterSubscription && !this.rosterSubscription.closed)) return;
+    this.rosterLoading = true;
+    if (!this.scheduleOpen || !this.loadTourPlayers) return;
+    this.rosterSubscription = this.loadTourPlayers(statsTour).subscribe({
+      next: players => {
+        this.sportPlayersByTour[statsTour] = players;
+        this.selectedSportPlayers = players;
+        this.rosterLoading = false;
+      },
+      error: error => {
+        logger.error('Не удалось загрузить составы матча:', error);
+        this.rosterError = true;
+        this.rosterLoading = false;
+      },
+    });
+  }
+
+  retryMatchData(): void {
+    if (!this.details$) {
+      this.loadCompetition();
+    } else if (this.loadError && !this.scheduleOpen) {
+      this.loadError = false;
+      this.loadDetails();
+    } else if (this.selectedMatch) {
+      this.rosterError = false;
+      this.updateMatchRoster(this.selectedMatch);
+    }
+  }
+
   closeMatchCenter(): void {
     this.clearMatchCenter();
     void this.router.navigate([], {
@@ -480,14 +532,23 @@ export class LeagueH2HPageComponent implements OnInit {
   private clearMatchCenter(): void {
     this.matchHistorySubscription?.unsubscribe();
     this.matchHistoryLoading = false;
+    this.matchHistoryError = false;
+    this.rosterSubscription?.unsubscribe();
+    this.rosterLoading = false;
+    this.rosterError = false;
+    this.selectedSportPlayers = [];
     this.forecastSubscription?.unsubscribe();
+    this.forecastSubscription = undefined;
     this.selectedMatch = null;
     this.matchForecast = null;
     this.forecastLoading = false;
   }
 
   private syncMatchCenterFromRoute(): void {
-    if (!this.consts) return;
+    if (!this.matchRequested) {
+      if (this.selectedMatch) this.clearMatchCenter();
+      return;
+    }
 
     const query = this.route.snapshot.queryParamMap;
     const matches = this.activeTabs.tabId === 5 && this.consts.cup
@@ -518,17 +579,20 @@ export class LeagueH2HPageComponent implements OnInit {
       : '';
   }
 
-  private loadMatchHistory(viewModel: Parameters<MatchHistoryDataService['load']>[0]): void {
-    this.matchHistorySubscription?.unsubscribe();
-    this.matchHistoryIndex = null;
+  loadMatchHistory(): void {
+    if (!this.selectedMatch || !this.details$ || this.matchHistoryIndex || this.matchHistoryLoading) return;
+    this.matchHistoryError = false;
     this.matchHistoryLoading = true;
-    this.matchHistorySubscription = this.matchHistoryDataService.load(viewModel).subscribe({
+    this.matchHistorySubscription = this.details$.pipe(
+      switchMap(view => this.matchHistoryDataService.load(view)),
+    ).subscribe({
       next: index => {
         this.matchHistoryIndex = index;
         this.matchHistoryLoading = false;
       },
       error: error => {
         logger.error('Не удалось собрать межтурнирную историю личных встреч:', error);
+        this.matchHistoryError = true;
         this.matchHistoryLoading = false;
       },
     });

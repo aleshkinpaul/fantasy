@@ -9,7 +9,9 @@ import {
   FantasyFullInfoResponse,
   FantasyTourStatsResponse,
   LoadedCompetitionData,
+  SeasonCompetitionConfig,
   SeasonCompetitionFile,
+  SportPlayer,
 } from '../models/competition.models';
 import { validateCompetitionData } from '../config/competition-data.validator';
 import { resolveCompetitionPrizes } from '../config/competition-prize.registry';
@@ -92,6 +94,16 @@ export class CompetitionDataLoaderService {
           },
         };
       })
+    );
+  }
+
+  loadTourPlayers(config: SeasonCompetitionConfig, tour: number): Observable<SportPlayer[]> {
+    const sourceTour = competitionTourToSourceTour(tour, config.cancelledTours);
+    return this.http.get<FantasyTourStatsResponse>(`${config.tour_link}${sourceTour ?? 1}`).pipe(
+      map(response => sourceTour === undefined
+        ? createZeroTourStatsResponse(response, tour)
+        : remapTourStatsResponse(response, sourceTour, tour)),
+      map(response => Object.values(response.data.players)),
     );
   }
 

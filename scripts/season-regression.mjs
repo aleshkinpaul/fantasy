@@ -662,7 +662,8 @@ async function smokeArchiveConsumers() {
     {
       key: 'archive-match-history',
       route: '/#/spain/new?year=2025&tabId=1&confId=0&matchTour=31&matchHome=1116086751&matchAway=1068332740',
-      selector: 'app-match-center .meeting-card',
+      expand: 'app-match-center .history-action',
+      selector: 'app-match-center .history-panel:not(:has(.history-action)) .meeting-card',
       allowActiveApi: false,
     },
     { key: 'legacy-spain', route: '/#/spain?year=2024', selector: 'app-league-page', allowActiveApi: false },
@@ -704,7 +705,16 @@ async function smokeArchiveConsumer(route) {
     await client.send('Page.navigate', { url: `${baseUrl}${route.route}` });
     const deadline = Date.now() + Number(process.env.FANTASY_READY_TIMEOUT_MS ?? 300_000);
     let state;
+    let expanded = false;
     while (Date.now() < deadline) {
+      if (route.expand && !expanded) {
+        expanded = await evaluate(client, `(() => {
+          const button = document.querySelector(${JSON.stringify(route.expand)});
+          if (!button) return false;
+          button.click();
+          return true;
+        })()`);
+      }
       state = await evaluate(client, `({
         found: Boolean(document.querySelector(${JSON.stringify(route.selector)})),
         text: document.body?.innerText?.slice(0, 300),

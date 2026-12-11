@@ -1,4 +1,4 @@
-<section class="load-error" *ngIf="loadError && (!scheduleOpen || !details$ || matchRequested)">
+<section class="load-error" *ngIf="loadError && !selectedMatch && (!scheduleOpen || !details$)">
   <h2>{{ consts && scheduleOpen ? 'Не удалось загрузить статистику' : 'Не удалось загрузить данные турнира' }}</h2>
   <p>Проверьте соединение и доступность сервиса статистики, затем попробуйте ещё раз.</p>
   <button type="button" (click)="loadCompetition()">Повторить</button>
@@ -58,7 +58,7 @@
     </div>
   </div>
 
-  <p role="status" *ngIf="!loadError && !viewModel && (matchRequested || !scheduleOpen || !details$)">
+  <p role="status" *ngIf="!loadError && !selectedMatch && !viewModel && (!scheduleOpen || !details$)">
     {{ matchRequested ? 'Загружаем карточку матча…' : scheduleOpen ? 'Загружаем результаты…' : 'Загружаем статистику…' }}
     <button *ngIf="matchRequested" type="button" (click)="closeMatchCenter()">Отмена</button>
   </p>
@@ -236,16 +236,24 @@
   *ngIf="selectedMatch as selection"
   [match]="selection.match"
   [tour]="selection.tour"
-  [tourStartsAt]="squads.data.tours[selection.tour]?.start"
-  [tourEndsAt]="squads.data.tours[selection.tour]?.end"
+  [tourStartsAt]="details$ && squads.data.tours[selection.tour]?.start"
+  [tourEndsAt]="details$ && squads.data.tours[selection.tour]?.end"
   [lastTour]="lastTour"
   [realClubIndex]="realClubIndex"
   [profiles]="profilesDetails"
+  [calendarProfiles]="calendarProfiles"
+  [scoresReady]="!!details$"
+  [scoresError]="!details$ && loadError"
+  [rosterLoading]="rosterLoading"
+  [rosterError]="rosterError || (rosterLoading && loadError)"
+  (dataRetry)="retryMatchData()"
   [sportPlayers]="selectedSportPlayers"
   [matchesByTour]="consts.matches"
   [stages]="consts.stages"
   [historyIndex]="matchHistoryIndex"
   [historyLoading]="matchHistoryLoading"
+  [historyError]="matchHistoryError"
+  (historyRequested)="loadMatchHistory()"
   [forecast]="matchForecast"
   [forecastLoading]="forecastLoading"
   (closed)="closeMatchCenter()">

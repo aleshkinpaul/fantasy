@@ -1,5 +1,5 @@
 import { Injectable } from '@angular/core';
-import { defer, map, Observable, of, switchMap } from 'rxjs';
+import { defer, map, Observable, of, shareReplay, switchMap } from 'rxjs';
 import { LeagueH2HDataService } from '../../components/league-h2h-page/league-h2h-data.service';
 import {
   IProfileDetails,
@@ -56,6 +56,11 @@ export interface CompetitionViewModel {
 
 type StandingsView = Omit<CompetitionViewModel, 'prizes' | 'sportPlayersByTour'>;
 
+interface CompetitionStandings extends StandingsView {
+  details$: Observable<CompetitionViewModel>;
+  loadTourPlayers: (tour: number) => Observable<SportPlayer[]>;
+}
+
 @Injectable({ providedIn: 'root' })
 export class CompetitionFacade {
   constructor(
@@ -74,18 +79,25 @@ export class CompetitionFacade {
     return this.loader.loadSeason(type, yearStart);
   }
 
-  loadStandings(file: SeasonCompetitionFile): Observable<StandingsView & { details$: Observable<CompetitionViewModel> }> {
+  loadStandings(file: SeasonCompetitionFile): Observable<CompetitionStandings> {
     return this.loader.loadScores(file).pipe(
       map(result => {
         if (result.kind === 'snapshot') {
           const view = this.hydrateSnapshot(result.snapshot);
-          return { ...view, details$: of(view) };
+          return {
+            ...view, details$: of(view),
+            loadTourPlayers: (tour: number) => of(view.sportPlayersByTour[tour] ?? []),
+          };
         }
         const standings = this.buildStandings(result.data);
         const details$ = defer(() => this.loader.loadPlayerStats(result.data)).pipe(
           map(data => this.buildDetails(data, standings)),
+          shareReplay({ bufferSize: 1, refCount: true }),
         );
-        return { ...standings, details$ };
+        return {
+          ...standings, details$,
+          loadTourPlayers: (tour: number) => this.loader.loadTourPlayers(standings.config, tour),
+        };
       }),
     );
   }

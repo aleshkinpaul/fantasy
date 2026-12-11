@@ -12,18 +12,18 @@
       <button #closeButton type="button" class="close-button" (click)="close()" aria-label="Закрыть матч-центр">×</button>
     </header>
 
-    <div class="match-hero" *ngIf="teams.length === 2">
-      <a class="hero-team home-team" [appPersonalized]="teams[0].profile.id" [routerLink]="['/participants', teams[0].profile.id]" (click)="$event.stopPropagation()">
-        <div class="hero-logo"><img [src]="teams[0].profile.logo || 'assets/logos/default.png'" alt=""></div>
+    <div class="match-hero" *ngIf="heroTeams.length === 2">
+      <a class="hero-team home-team" [appPersonalized]="heroTeams[0].id" [routerLink]="['/participants', heroTeams[0].id]" (click)="$event.stopPropagation()">
+        <div class="hero-logo"><img [src]="heroTeams[0].logo || 'assets/logos/default.png'" alt=""></div>
         <div>
-          <strong>{{ teams[0].profile.team.title }}</strong>
-          <span>{{ teams[0].profile.name }}</span>
+          <strong>{{ heroTeams[0].team.title || heroTeams[0].name }}</strong>
+          <span *ngIf="heroTeams[0].team.title">{{ heroTeams[0].name }}</span>
         </div>
       </a>
 
       <div class="hero-score">
-        <span class="match-status" [class.live-status]="isLive()">{{ getMatchStatusLabel() }}</span>
-        <div class="score-value" [class.live-score]="isLive()" *ngIf="hasScore(); else versus">
+        <span *ngIf="scoresReady" class="match-status" [class.live-status]="isLive()">{{ getMatchStatusLabel() }}</span>
+        <div class="score-value" [class.live-score]="isLive()" *ngIf="scoresReady && hasScore(); else versus">
           <span [ngClass]="getScoreClass(0)">{{ match.home_score }}</span>
           <small>:</small>
           <span [ngClass]="getScoreClass(1)">{{ match.away_score }}</span>
@@ -31,16 +31,21 @@
         <ng-template #versus><div class="versus">VS</div></ng-template>
       </div>
 
-      <a class="hero-team away-team personalized-accent-right" [appPersonalized]="teams[1].profile.id" [routerLink]="['/participants', teams[1].profile.id]" (click)="$event.stopPropagation()">
-        <div class="hero-logo"><img [src]="teams[1].profile.logo || 'assets/logos/default.png'" alt=""></div>
+      <a class="hero-team away-team personalized-accent-right" [appPersonalized]="heroTeams[1].id" [routerLink]="['/participants', heroTeams[1].id]" (click)="$event.stopPropagation()">
+        <div class="hero-logo"><img [src]="heroTeams[1].logo || 'assets/logos/default.png'" alt=""></div>
         <div>
-          <strong>{{ teams[1].profile.team.title }}</strong>
-          <span>{{ teams[1].profile.name }}</span>
+          <strong>{{ heroTeams[1].team.title || heroTeams[1].name }}</strong>
+          <span *ngIf="heroTeams[1].team.title">{{ heroTeams[1].name }}</span>
         </div>
       </a>
     </div>
 
-    <section class="forecast-panel">
+    <div *ngIf="!scoresReady" class="forecast-panel" role="status">
+      {{ scoresError ? 'Не удалось загрузить данные матча.' : 'Загружаем данные матча…' }}
+      <button *ngIf="scoresError" class="detail-action" type="button" (click)="dataRetry.emit()">Повторить</button>
+    </div>
+
+    <section class="forecast-panel" *ngIf="scoresReady">
       <div class="section-heading">
         <div>
           <p class="section-caption">Котировки</p>
@@ -96,7 +101,7 @@
           <p class="section-caption">Перед матчем</p>
           <h3>Форма и личные встречи</h3>
         </div>
-        <span class="history-scope" [class.loading]="historyLoading">{{ getHistoryScopeLabel() }}</span>
+        <span role="status" class="history-scope" [class.loading]="historyLoading">{{ getHistoryScopeLabel() }}</span>
       </div>
 
       <div class="form-grid">
@@ -160,6 +165,13 @@
           </div>
         </header>
 
+        <div *ngIf="!historyIndex">
+          <span *ngIf="historyError" role="status">Не удалось загрузить историю всех турниров.</span>
+          <button type="button" class="detail-action history-action" [disabled]="historyLoading" (click)="historyRequested.emit()">
+            {{ historyError ? 'Повторить загрузку истории' : 'Показать историю всех турниров' }}
+          </button>
+        </div>
+
         <ng-container *ngIf="matchHistory.headToHead.matches; else noHeadToHead">
           <div class="head-to-head-summary">
             <span>Матчей: <strong>{{ matchHistory.headToHead.matches }}</strong></span>
@@ -206,12 +218,16 @@
           </div>
         </ng-container>
         <ng-template #noHeadToHead>
-          <p class="empty-history">В этом турнире команды раньше не встречались.</p>
+          <p class="empty-history">{{ historyIndex ? 'До этого матча встреч не найдено.' : 'В этом турнире команды раньше не встречались.' }}</p>
         </ng-template>
       </article>
     </section>
 
-    <div class="squads-grid">
+    <div *ngIf="rosterLoading || rosterError" class="forecast-panel" role="status">
+      {{ rosterError ? 'Не удалось загрузить составы.' : 'Загружаем составы…' }}
+      <button *ngIf="rosterError" class="detail-action" type="button" (click)="dataRetry.emit()">Повторить</button>
+    </div>
+    <div class="squads-grid" *ngIf="!rosterLoading && !rosterError">
       <section class="squad-panel" *ngFor="let team of teams; index as teamIndex" [appPersonalized]="team.profile.id">
         <header class="squad-heading">
           <div>
