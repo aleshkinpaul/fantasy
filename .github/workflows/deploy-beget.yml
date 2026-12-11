@@ -38,6 +38,8 @@ jobs:
       - name: Verify build output
         run: |
           test -f dist/fr-fantasy/index.html
+          test -f dist/fr-fantasy/.htaccess
+          test -s dist/fr-fantasy/tournament-data-version.json
           printf '%s\n' "$GITHUB_SHA" > dist/fr-fantasy/deploy-version.txt
 
       - name: Select tournament data for unconditional upload
@@ -109,6 +111,7 @@ jobs:
           lftp -u "$BEGET_FTP_USER,$BEGET_FTP_PASSWORD" "$connection_url" \
             > "$deploy_log" 2>&1 <<LFTP
           set net:max-retries 3
+          set cmd:fail-exit yes
           set net:timeout 30
           set ftp:ssl-force true
           set ftp:ssl-protect-data true
@@ -119,13 +122,18 @@ jobs:
           # timestamps would resend the entire ~250 MB build on every run.
           mirror --reverse --verbose --parallel=4 --ignore-time \
             --exclude-glob=index.html \
+            --exclude-glob=.htaccess \
+            --exclude-glob=tournament-data-version.json \
+            --exclude-glob=deploy-version.txt \
             "dist/fr-fantasy/" "$remote_path"
 
           # Upload changed tournament data even when a file kept its old size.
           mirror --reverse --verbose --parallel=4 --transfer-all \
             "$TOURNAMENT_DATA_UPLOAD/" "${remote_path%/}/assets/data/"
 
+          put -O "$remote_path" "dist/fr-fantasy/.htaccess"
           put -O "$remote_path" "dist/fr-fantasy/index.html"
+          put -O "$remote_path" "dist/fr-fantasy/tournament-data-version.json"
           # The SHA file is always 41 bytes, so the size-only mirror above can
           # incorrectly treat an old version as current. Upload it explicitly
           # and last, after the rest of the deployment has completed.
@@ -160,3 +168,9 @@ jobs:
             echo "::error title=Production version mismatch::Expected $GITHUB_SHA, received ${deployed_sha:-<empty>}"
             exit 1
           fi
+          curl --fail --silent --show-error \
+            "https://fr-fantasy.ru/spain/new?year=2026&tabId=2&confTabId=2&check=$GITHUB_SHA" \
+            | cmp - dist/fr-fantasy/index.html
+          curl --fail --silent --show-error \
+            "https://fr-fantasy.ru/tournament-data-version.json?check=$GITHUB_SHA" \
+            | cmp - dist/fr-fantasy/tournament-data-version.json

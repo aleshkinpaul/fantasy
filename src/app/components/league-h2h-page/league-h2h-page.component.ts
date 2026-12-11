@@ -9,7 +9,7 @@ import {
   ISquadDetails,
   IProfileDetails,
 } from '../../models/domain';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Params, Router } from '@angular/router';
 import { LoaderService } from 'src/app/service/loader.service';
 import { logger } from '../../utils/logger';
 import { StandingsComponent } from '../standings/standings.component';
@@ -48,10 +48,8 @@ import { resolveMatchCenterStatus } from '../../match-center/match-center-status
 import { MatchHistoryDataService } from '../../match-center/match-history-data.service';
 import { MatchHistoryIndex } from '../../match-center/match-center.models';
 import { CupBracketComponent } from '../cup-bracket/cup-bracket.component';
-import {
-  buildCupBracketViewModel,
-  resolveActualCupRoundIndex,
-} from '../../competition/domain/cup-bracket';
+import { buildCupBracketViewModel } from '../../competition/domain/cup-bracket';
+import { resolveCompetitionTabs } from './competition-tabs';
 
 @Component({
   selector: 'app-league-h2h-page',
@@ -98,6 +96,8 @@ export class LeagueH2HPageComponent implements OnInit {
   private forecastSubscription?: Subscription;
   private insightsForecastSubscription?: Subscription;
   private matchHistorySubscription?: Subscription;
+  private competitionSubscription?: Subscription;
+  private requestedYear?: number;
 
   public lastTour = 1;
 
@@ -133,47 +133,45 @@ export class LeagueH2HPageComponent implements OnInit {
       });
     this.route.queryParamMap
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe(() => this.syncMatchCenterFromRoute());
-    this.loadCompetition();
+      .subscribe(query => {
+        const year = Number(query.get('year')) || 0;
+        if (year !== this.requestedYear) this.loadCompetition();
+        else if (this.consts?.yearStart === year) this.applyRoute();
+      });
   }
 
   loadCompetition(): void {
     const yearParam = +this.route.snapshot.queryParams['year'] || 0;
     const competitionType = this.route.snapshot.url[0].path as CompetitionType;
+    this.requestedYear = yearParam;
+    this.competitionSubscription?.unsubscribe();
+    this.matchHistorySubscription?.unsubscribe();
+    this.insightsForecastSubscription?.unsubscribe();
+    this.clearMatchCenter();
     this.loadError = false;
 
-    this.competitionFacade.load(competitionType, yearParam)
+    this.competitionSubscription = this.competitionFacade.load(competitionType, yearParam)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-      next: viewModel => {
-              this.consts = viewModel.config;
-              this.competitionType = viewModel.config.type;
-              this.squads = viewModel.squads;
-              this.lastTour = viewModel.lastTour;
-              this.playersRatingArr = viewModel.playersRating;
-              this.profilesDetails = viewModel.profilesDetails;
-              this.leaguesRatings = viewModel.leaguesRatings;
-              this.prizesToShow = viewModel.prizes;
-              this.squadsDetails.next(viewModel.squadsDetails);
-              this.sportPlayersByTour = viewModel.sportPlayersByTour;
-              this.unitedProfiles = this.profilesDetails;
-              this.loadMatchHistory(viewModel);
-
-              this.updateTabs();
-              const initialConfId = this.activeTabs.confId;
-
-              this.setTabId(this.activeTabs.tabId, false);
-              this.setConfId(initialConfId);
-              this.setConfTabId(this.activeTabs.confTabId);
-
-              this.getMatchesForLeague();
-              this.syncMatchCenterFromRoute();
-      },
-      error: err => {
-            this.loadError = true;
-            logger.error('Ошибка при получении данных:', err);
-      }
-    });
+        next: viewModel => {
+          this.consts = viewModel.config;
+          this.competitionType = viewModel.config.type;
+          this.squads = viewModel.squads;
+          this.lastTour = viewModel.lastTour;
+          this.playersRatingArr = viewModel.playersRating;
+          this.profilesDetails = viewModel.profilesDetails;
+          this.leaguesRatings = viewModel.leaguesRatings;
+          this.prizesToShow = viewModel.prizes;
+          this.squadsDetails.next(viewModel.squadsDetails);
+          this.sportPlayersByTour = viewModel.sportPlayersByTour;
+          this.loadMatchHistory(viewModel);
+          this.applyRoute(true);
+        },
+        error: err => {
+          this.loadError = true;
+          logger.error('Ошибка при получении данных:', err);
+        },
+      });
   }
 
   getMatchesForLeague(): void {
@@ -191,58 +189,13 @@ export class LeagueH2HPageComponent implements OnInit {
           }));
       }
     }
-    this.refreshTourInsights();
   }
 
-  updateProfilesByStage(stageType = '', leagueType = ''): void {
-    if (!!stageType) this.chosenStage = stageType;
-    this.unitedProfiles = this.chosenStage === 'common' ? this.profilesDetails
-      : this.profilesDetails.filter(x => x.leagues?.[this.chosenStage] === leagueType);
-    this.unitedProfiles.sort(!!this.isShowUnitedTableByPoints && this.chosenStage === 'common' ? this.sortStandingsByFO.bind(this) : this.sortStandings.bind(this));
-  }
-
-  updateStageTypeByTabId(): void {
-    if (this.activeTabs.tabId === 1) {
-      this.chosenStage = 'apertura';
-      return;
-    }
-    if (this.activeTabs.tabId === 2) {
-      this.chosenStage = 'clausura';
-      return;
-    }
-    if (this.activeTabs.tabId === 100) {
-      this.chosenStage = 'common';
-      return;
-    }
-    this.chosenStage = '';
-  };
-
-  updateLeagueTypeByConfId(): void {
-    if (this.chosenStage === 'apertura') {
-      if (this.activeTabs.confId === 0) {
-        this.chosenLeague = this.competitionType === 'spain' ? 'Конференция Анчелотти' : 'Общий этап';
-        return;
-      }
-      if (this.activeTabs.confId === 1) {
-        this.chosenLeague = 'Конференция Муньоса';
-        return;
-      }
-      if (this.activeTabs.confId === 2) {
-        this.chosenLeague = 'Конференция Зидана';
-        return;
-      }
-    }
-    if (this.chosenStage === 'clausura') {
-      if (this.activeTabs.confId === 0) {
-        this.chosenLeague = 'Primera';
-        return;
-      }
-      if (this.activeTabs.confId === 1) {
-        this.chosenLeague = 'Segunda';
-        return;
-      }
-    }
-    this.chosenLeague = '';
+  private updateProfilesByStage(): void {
+    this.unitedProfiles = this.chosenStage === 'common' ? [...this.profilesDetails]
+      : this.profilesDetails.filter(profile => profile.leagues?.[this.chosenStage] === this.chosenLeague);
+    this.unitedProfiles.sort(this.isShowUnitedTableByPoints && this.chosenStage === 'common'
+      ? this.sortStandingsByFO.bind(this) : this.sortStandings.bind(this));
   }
 
   toggleUnitedRating(): void {
@@ -250,116 +203,68 @@ export class LeagueH2HPageComponent implements OnInit {
     this.updateProfilesByStage();
   }
 
-  setTabId(ind: number, resetTour = true): void {
-    this.activeTabs.tabId = ind;
-    this.activeTabs.confId = 0;
-    
-    if (!!this.consts.stages[ind-1]) {
-      const stage = this.consts.stages[ind-1];
-      const stageToursCount = stage.lastTour - stage.firstTour + 1;
-      const latestRelativeTour = Math.max(1, this.lastTour - stage.firstTour + 1);
-      this.activeTabs.tourId = resetTour
-        ? Math.min(latestRelativeTour, stageToursCount)
-        : Math.max(1, Math.min(this.activeTabs.tourId, stageToursCount));
+  setTabId(tabId: number): void {
+    this.setQueryParam({ tabId, confId: 0, tourId: null, cupTourId: null });
+  }
+
+  setConfId(confId: number): void {
+    this.setQueryParam({ confId });
+  }
+
+  setConfTabId(confTabId: number): void {
+    this.setQueryParam({ confTabId });
+  }
+
+  setTourId(tourId: number): void {
+    this.setQueryParam({ tourId });
+  }
+
+  setTourView(tourView: 'matches' | 'insights'): void {
+    this.setQueryParam({ tourView });
+  }
+
+  setInsightsScope(insightsScope: 'league' | 'competition'): void {
+    this.setQueryParam({ insightsScope });
+  }
+
+  setInsightsPeriod(insightsPeriod: 'tour' | 'season'): void {
+    this.setQueryParam({ insightsPeriod });
+  }
+
+  setCupTourId(cupTourId: number): void {
+    this.setQueryParam({ cupTourId, tourId: cupTourId });
+  }
+
+  setCupView(cupView: 'bracket' | 'rounds'): void {
+    this.setQueryParam({ cupView });
+  }
+
+  private applyRoute(force = false): void {
+    const query = this.route.snapshot.queryParamMap;
+    const previous = this.activeTabs;
+    const tabs = resolveCompetitionTabs(query, this.consts, this.lastTour);
+    this.activeTabs = tabs;
+    this.cupView = query.get('cupView') === 'rounds' ? 'rounds' : 'bracket';
+
+    const leagueChanged = force || tabs.tabId !== previous.tabId || tabs.confId !== previous.confId;
+    if (leagueChanged) {
+      this.isShowUnitedTableByPoints = false;
+      this.chosenStage = tabs.tabId === 1 ? 'apertura' : tabs.tabId === 2 ? 'clausura'
+        : tabs.tabId === 100 ? 'common' : '';
+      this.chosenLeague = this.consts.stages[tabs.tabId - 1]?.leagues[tabs.confId]?.name ?? '';
+      this.updateProfilesByStage();
+      this.getMatchesForLeague();
     }
 
-    if (ind === 5 && this.consts.cup) {
-      const cup = this.consts.cup;
-      const actualCupRoundIndex = resolveActualCupRoundIndex(cup.matchesTours, this.lastTour);
-      const indOfActualCupTour = actualCupRoundIndex + 1;
-      const requestedCupTour = !resetTour
-        ? Number(this.route.snapshot.queryParams['tourId'])
-        : 0;
-      const cupTourId = requestedCupTour >= 1 && requestedCupTour <= cup.matches.length
-        ? requestedCupTour
-        : indOfActualCupTour;
-
-      this.activeTabs.tourId = cupTourId;
-      this.activeTabs.cupTourId = cupTourId;
+    if (tabs.confTabId === 3 && tabs.tourView === 'insights') {
+      if (leagueChanged || tabs.confTabId !== previous.confTabId || tabs.tourView !== previous.tourView
+        || tabs.tourId !== previous.tourId || tabs.insightsScope !== previous.insightsScope
+        || tabs.insightsPeriod !== previous.insightsPeriod) this.refreshTourInsights();
+    } else {
+      this.insightsForecastSubscription?.unsubscribe();
+      this.tourInsights = null;
     }
-
-    this.setQueryParam(this.activeTabs);
-    this.isShowUnitedTableByPoints = false;
-    this.updateStageTypeByTabId();
-    this.updateLeagueTypeByConfId();
-    
-    this.updateProfilesByStage(this.chosenStage, this.chosenLeague);
-    this.getMatchesForLeague();
-  }
-
-  setConfId(ind: number): void {
-    this.activeTabs.confId = ind;
-    this.setQueryParam(this.activeTabs);
-    this.updateLeagueTypeByConfId();
-    this.updateProfilesByStage(this.chosenStage, this.chosenLeague);
-    this.getMatchesForLeague();
-  }
-
-  setConfTabId(ind: number): void {
-    this.activeTabs.confTabId = ind;
-    this.setQueryParam(this.activeTabs)
-  }
-
-  setTourId(ind: number): void {
-    this.activeTabs.tourId = ind;
-    this.setQueryParam(this.activeTabs);
-    this.refreshTourInsights();
-  }
-
-  setTourView(view: 'matches' | 'insights'): void {
-    this.activeTabs.tourView = view;
-    this.setQueryParam(this.activeTabs);
-    if (view === 'insights') this.refreshTourInsights();
-  }
-
-  setInsightsScope(scope: 'league' | 'competition'): void {
-    if (this.activeTabs.insightsScope === scope) return;
-    this.activeTabs.insightsScope = scope;
-    this.setQueryParam(this.activeTabs);
-    this.refreshTourInsights();
-  }
-
-  setInsightsPeriod(period: 'tour' | 'season'): void {
-    if (this.activeTabs.insightsPeriod === period) return;
-    this.activeTabs.insightsPeriod = period;
-    this.setQueryParam(this.activeTabs);
-    this.refreshTourInsights();
-  }
-
-  setCupTourId(ind: number): void {
-    this.activeTabs.cupTourId = ind;
-    this.setQueryParam(this.activeTabs)
-  }
-
-  setCupView(view: 'bracket' | 'rounds'): void {
-    this.cupView = view;
-    void this.router.navigate([], {
-      relativeTo: this.route,
-      queryParams: { cupView: view },
-      queryParamsHandling: 'merge',
-      replaceUrl: true,
-    });
-  }
-
-  updateTabs(): void {
-    const tabIdParam = +this.route.snapshot.queryParams['tabId'] || '';
-    const confIdParam = +this.route.snapshot.queryParams['confId'] || '';
-    const confTabIdParam = +this.route.snapshot.queryParams['confTabId'] || '';
-    const activeTourIdParam = +this.route.snapshot.queryParams['tourId'] || '';
-    const tourViewParam = this.route.snapshot.queryParams['tourView'];
-    const insightsScopeParam = this.route.snapshot.queryParams['insightsScope'];
-    const insightsPeriodParam = this.route.snapshot.queryParams['insightsPeriod'];
-    const cupViewParam = this.route.snapshot.queryParams['cupView'];
-
-    if (!!tabIdParam) this.activeTabs.tabId = tabIdParam;
-    if (!!confIdParam) this.activeTabs.confId = confIdParam;
-    if (!!confTabIdParam) this.activeTabs.confTabId = confTabIdParam;
-
-    this.activeTabs.tourId = !!activeTourIdParam ? activeTourIdParam : this.lastTour;
-    this.activeTabs.tourView = tourViewParam === 'insights' ? 'insights' : 'matches';
-    this.activeTabs.insightsScope = insightsScopeParam === 'competition' ? 'competition' : 'league';
-    this.activeTabs.insightsPeriod = insightsPeriodParam === 'season' ? 'season' : 'tour';
-    this.cupView = cupViewParam === 'rounds' ? 'rounds' : 'bracket';
+    this.syncMatchCenterFromRoute();
   }
 
   private refreshTourInsights(): void {
@@ -578,8 +483,8 @@ export class LeagueH2HPageComponent implements OnInit {
     });
   }
 
-  setQueryParam(newParam: IActiveCompetitionTabs): void {
-    this.router.navigate([], {
+  private setQueryParam(newParam: Params): void {
+    void this.router.navigate([], {
       relativeTo: this.route,
       queryParams: newParam,
       queryParamsHandling: 'merge',

@@ -8,7 +8,7 @@
 - `HttpClient` и RxJS (`forkJoin`, `BehaviorSubject`);
 - SCSS, общие переменные и миксины в `src/app/styles`;
 - Karma/Jasmine для unit-тестов;
-- Lottie-loader: пакет `@lottiefiles/dotlottie-web` и внешний web-component script из unpkg.
+- Анимацию загрузчика отрисовывает `@lottiefiles/dotlottie-web`.
 
 Строгая проверка Angular-шаблонов включена. Актуальный `LeagueH2HPageComponent` проходит обычную проверку TypeScript без `@ts-nocheck`; послабление пока остается в архивных больших компонентах. Глобальный `strict` TypeScript выключен.
 
@@ -42,9 +42,9 @@ AppComponent
 
 Неизвестный route перенаправляется на `/`. Страницы турниров загружаются лениво через `loadComponent`.
 
-Query-параметр `year` фактически обязателен: актуальный loader использует его для выбора каталога сезона, а архивные компоненты — ключа legacy-профилей. На главной все ссылки задают его явно. Число обозначает год начала сезона: `year=2025` соответствует 2025–26.
+Query-параметр `year` задаёт год начала сезона. Для адресов лиг и Клубного ЧМ без года маршрутизатор подставляет последний опубликованный сезон для этого пути из каталога турниров. У архивного Кубка Испании свой сезон по умолчанию.
 
-H2H-страница также сохраняет состояние вкладок в query-параметрах (точный набор задается методами `setQueryParam` и `updateTabs`).
+H2H-страница восстанавливает вкладку, дивизион и тур из query-параметров после загрузки конфигурации сезона. Допустимые значения определяет `resolveCompetitionTabs`.
 
 ## Основной поток данных
 
@@ -144,6 +144,6 @@ flowchart LR
 
 ## Сборка и публикация
 
-Production build создается в `dist/fr-fantasy`, включает hashing и optimization. Лимит initial bundle: warning 500 KB, error 8 MB. Команда `mypage` задает `base-href=https://fr-fantasy.ru/`.
+Production build создаётся в `dist/fr-fantasy` с базовым путём `/`. Файл `.htaccess` направляет запросы страниц в `index.html`. После сборки создаётся `tournament-data-version.json` с версиями локальных JSON.
 
 Так как используется `PathLocationStrategy`, production-сервер должен отдавать `index.html` для неизвестных frontend-маршрутов. Без SPA fallback прямое открытие URL даст 404.

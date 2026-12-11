@@ -6,6 +6,7 @@
     "start": "ng serve",
     "prebuild": "npm run participants:check && npm run archive:check",
     "build": "ng build",
+    "postbuild": "node scripts/build-data-version.mjs",
     "watch": "ng build --watch --configuration development",
     "test": "ng test",
     "import:h2h-calendar": "node scripts/import-h2h-calendar.mjs",
@@ -23,7 +24,8 @@
     "participants:check": "node scripts/generate-participant-directory.mjs --check",
     "clubs:sync": "node scripts/sync-real-club-catalog.mjs",
     "premypage": "npm run participants:check",
-    "mypage": "ng build --base-href=https://fr-fantasy.ru/"
+    "mypage": "ng build",
+    "postmypage": "node scripts/build-data-version.mjs"
   },
   "private": true,
   "dependencies": {

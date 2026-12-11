@@ -1,19 +1,19 @@
 import { HttpEvent, HttpHandler, HttpInterceptor, HttpRequest } from '@angular/common/http';
 import { Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
-
-const seasonDataPath = /^\/assets\/data\/seasons\/\d{4}-\d{2}\/[\w-]+\.json$/;
+import { TournamentDataVersionService } from '../service/tournament-data-version.service';
 
 @Injectable()
 export class SeasonDataCacheInterceptor implements HttpInterceptor {
-  private readonly pageVersion = Date.now().toString();
+  constructor(private versions: TournamentDataVersionService) {}
 
   intercept(request: HttpRequest<unknown>, next: HttpHandler): Observable<HttpEvent<unknown>> {
-    if (request.method !== 'GET' || !seasonDataPath.test(request.url)) {
+    const path = request.url.split('?')[0];
+    if (request.method !== 'GET' || !/^\/?assets\/data\/.+\.json$/.test(path)) {
       return next.handle(request);
     }
 
-    // Reuse a URL during this page load, but bypass season data cached on earlier visits.
-    return next.handle(request.clone({ params: request.params.set('v', this.pageVersion) }));
+    const version = this.versions.versionFor(path.startsWith('/') ? path : '/' + path);
+    return next.handle(request.clone({ params: request.params.set('v', version) }));
   }
 }

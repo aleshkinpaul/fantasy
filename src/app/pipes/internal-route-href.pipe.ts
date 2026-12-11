@@ -7,8 +7,9 @@ import { Pipe, PipeTransform } from '@angular/core';
 export class InternalRouteHrefPipe implements PipeTransform {
   transform(route: string | null | undefined): string | null {
     if (!route) return null;
-    if (/^(?:[a-z]+:|#)/i.test(route)) return route;
-
-    return `/#${route.startsWith('/') ? route : `/${route}`}`;
+    if (route.startsWith('/#/')) return route.slice(2);
+    if (route.startsWith('#/')) return route.slice(1);
+    if (/^(?:[a-z]+:|#|\/)/i.test(route)) return route;
+    return '/' + route;
   }
 }

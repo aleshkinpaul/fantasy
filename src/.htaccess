@@ -1,0 +1,11 @@
+RewriteEngine On
+# Let Angular open application routes directly. Keep normal 404s for missing assets.
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^(?!assets(?:/|$))[^.]+$ index.html [END]
+
+<IfModule mod_headers.c>
+  <FilesMatch "^(index\.html|tournament-data-version\.json)$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+</IfModule>

@@ -202,8 +202,8 @@
             role="button"
             tabindex="0"
             [ngClass]="{'active': activeTabs.cupTourId === i + 1}"
-            (click)="setCupTourId(i+1); setTourId(i+1)"
-            (keydown.enter)="setCupTourId(i+1); setTourId(i+1)"
+            (click)="setCupTourId(i+1)"
+            (keydown.enter)="setCupTourId(i+1)"
           >{{ cup.matchesToursNames?.[i] }}</li>
         </ul>
         <app-matches
